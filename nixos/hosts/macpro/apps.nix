@@ -45,6 +45,8 @@
    # Monitor GPU
    rocmPackages.rocm-smi
    amdgpu_top
+  # Liquid-cooler and USB fan-controller CLI (including supported ARCTIC AIOs).
+  liquidctl
    # VPN for remote AI hosting
    tailscale
    cockpit

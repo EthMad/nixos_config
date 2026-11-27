@@ -10,30 +10,94 @@
       ./hardware-configuration.nix
       ./apps.nix
       ../../modules/apps.nix
-      #./llama-cpp-rocm.nix
+      ./llama-cpp-rocm.nix
       #./llama-cpp-rdna2.nix
     ];
 
   # Bootloader.
   boot.loader.systemd-boot.enable = true;
+  boot.loader.systemd-boot.memtest86.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
+
+  # Reassign PCI bridge resources at boot; intended to recover BAR/MMIO
+  # allocation for the Radeon PRO V620 when present.
+  # Keep the PCI resource fix and disable V620 VRAM ECC (GECC).
+  # GECC disable may require two boots with this parameter present.
+  boot.kernelParams = [ "pci=realloc=on" "amdgpu.ras_enable=0" ];
+
+  # CoolerControl: GUI, hardware-control daemon, and local web/API interface.
+  programs.coolercontrol.enable = true;
+
+  # Backport ARCTIC's upstream HID/hwmon driver to this T2-patched kernel.
+  # Its single source file is pinned to Linux v7.2; adapt only the DMA
+  # cache-line marker names required by the 6.18 headers.
+  boot.extraModulePackages = [
+    (config.boot.kernelPackages.callPackage
+      ({ lib, stdenv, fetchurl, kernel, kernelModuleMakeFlags }:
+        stdenv.mkDerivation {
+          pname = "arctic-fan-controller";
+          version = "7.2";
+          src = fetchurl {
+            url = "https://raw.githubusercontent.com/torvalds/linux/v7.2/drivers/hwmon/arctic_fan_controller.c";
+            hash = "sha256-kILgHwL3w+jTSBIxJPfeyayVZlW0sARAdAX0iAmvFns=";
+          };
+          dontUnpack = true;
+          nativeBuildInputs = kernel.moduleBuildDependencies;
+          buildPhase = ''
+            runHook preBuild
+            cp "$src" arctic_fan_controller.c
+            substituteInPlace arctic_fan_controller.c \
+              --replace-fail '__dma_from_device_group_begin();' '__dma_from_device_group_begin(arctic_fan_buffer);' \
+              --replace-fail '__dma_from_device_group_end();' '__dma_from_device_group_end(arctic_fan_buffer);'
+            printf '%s\n' 'obj-m += arctic_fan_controller.o' > Makefile
+            make -C "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build" \
+              M="$PWD" ${lib.escapeShellArgs kernelModuleMakeFlags} modules
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            make -C "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build" \
+              M="$PWD" INSTALL_MOD_PATH="$out" INSTALL_MOD_DIR=extra DEPMOD=true \
+              ${lib.escapeShellArgs kernelModuleMakeFlags} modules_install
+            runHook postInstall
+          '';
+          meta = {
+            description = "Out-of-tree HID hwmon driver for the ARCTIC Fan Controller";
+            homepage = "https://www.arctic.de/us/Fan-Controller/ACFAN00351A";
+            license = lib.licenses.gpl2Plus;
+            platforms = lib.platforms.linux;
+          };
+        })
+      { })
+  ];
+  boot.kernelModules = [ "arctic_fan_controller" ];
 
   # Use latest kernel.
   # boot.kernelPackages = pkgs.linuxPackages_latest;
+  # Allow the V620 power cap to be lowered below its VBIOS 250 W minimum.
+  boot.kernelPatches = [
+    {
+      name = "v620-powercap-min-120W";
+      patch = ./files/v620-powercap-min-120W.patch;
+    }
+  ];
 
-  # V620 power tuning: patch the kernel so amdgpu reports a 120 W minimum PPT
-  # limit for the Radeon PRO V620 (its VBIOS locks the floor to 250 W, which
-  # makes any lower cap rejected with EINVAL). With this, sysfs power1_cap
-  # accepts values down to 120 W.
-  # See: https://blivioniag.github.io/gfx1030-wiki/tuning/power.html
-  # Note: first build compiles the kernel locally (one-time cost); the patch
-  # is re-applied automatically on every kernel update.
-#  boot.kernelPatches = [
-#    {
-#      name = "v620-powercap-min-120W";
-#      patch = ./files/v620-powercap-min-120W.patch;
-#    }
-#  ];
+  # Apply a 180 W power cap at boot to reduce peak GPU draw.
+  systemd.services.v620-powercap = {
+    description = "Apply 180 W power cap to Radeon PRO V620";
+    wantedBy = [ "multi-user.target" ];
+    unitConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${pkgs.bash}/bin/bash ${./files/v620-cap-apply.sh} 180
+    '';
+  };
+
+
+
+
 
   networking.hostName = "macpro"; # Define your hostname.
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
