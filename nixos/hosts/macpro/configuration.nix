@@ -109,6 +109,9 @@
   # Enable networking
   networking.networkmanager.enable = true;
   networking.networkmanager.appendNameservers = [ "1.1.1.1" "8.8.8.8" ];
+  hardware.bluetooth.enable = true;
+  hardware.apple-t2.firmware.enable = true;
+
   hardware.firmware = [
     (pkgs.runCommand "macpro-broadcom-wifi-firmware" {} ''
       mkdir -p "$out/lib/firmware/brcm"
@@ -176,7 +179,7 @@
   users.users.ethan = {
     isNormalUser = true;
     description = "Ethan Madren";
-    extraGroups = [ "networkmanager" "wheel" ];
+    extraGroups = [ "networkmanager" "wheel" "gamemode" ];
     packages = with pkgs; [
       kdePackages.kate
     #  thunderbird
