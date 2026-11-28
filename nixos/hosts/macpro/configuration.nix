@@ -174,6 +174,15 @@
     #media-session.enable = true;
   };
 
+  services.pipewire.wireplumber.extraConfig."51-t2-audio" = {
+    "monitor.alsa.rules" = [{
+      matches = [{ "api.alsa.card.name" = "Apple T2 Audio"; }];
+      actions.update-props = {
+        "device.disabled" = true;
+      };
+    }];
+  };
+
 
   # Define a user account. Don't forget to set a password with 'passwd'.
   users.users.ethan = {
