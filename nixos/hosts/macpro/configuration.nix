@@ -2,7 +2,7 @@
 # your system.  Help is available in the configuration.nix(5) man page
 # and in the NixOS manual (accessible by running 'nixos-help').
 
-{ config, pkgs, inputs, ... }:
+{ config, pkgs, lib, inputs, ... }:
 
 {
   imports =
@@ -12,6 +12,15 @@
       ../../modules/apps.nix
       ./llama-cpp-rocm.nix
       #./llama-cpp-rdna2.nix
+
+      # iommu=pt breaks booting with all 8 RDIMMs installed. The upstream
+      # apple-t2 module adds it unconditionally; strip it from the final
+      # kernel command line while keeping intel_iommu=on.
+      ({ lib, ... }: {
+        options.boot.kernelParams = lib.mkOption {
+          apply = params: lib.filter (p: p != "iommu=pt") params;
+        };
+      })
     ];
 
   # Bootloader.
@@ -72,8 +81,32 @@
   ];
   boot.kernelModules = [ "arctic_fan_controller" ];
 
-  # Use latest kernel.
-  # boot.kernelPackages = pkgs.linuxPackages_latest;
+  # Rebuild the linux-t2 kernel from the upstream nixos-hardware flake input
+  # with this box's intentional patch trims re-applied here (previously done
+  # by forking the module in /etc/nixos-hw): drop the MBP15.1 i915 lane
+  # quirk, the applesmc T2 series, and the T2 trackpad/magicmouse HID
+  # patches — this is a desktop Mac Pro 7,1, none of them apply. Every other
+  # patch (t2bce driver stack, APFS, etc.) comes from the pinned input.
+  boot.kernelPackages = lib.mkForce (
+    let
+      t2pkg = inputs.nixos-hardware + "/apple/t2/pkgs/linux-t2";
+      channel =
+        if config.hardware.apple-t2.kernelChannel == "stable" then "stable" else "latest";
+      full = builtins.fromJSON (builtins.readFile "${t2pkg}/${channel}.json");
+      trimmed = builtins.filter (
+        p:
+        builtins.match "(2008|3001|3002|3003|3004|3005|3006|3007|3008|3009|4001|4003|4004|4005)-.*" p.name
+        == null
+      ) full.patches;
+      patchset = builtins.toFile "linux-t2-trimmed.json" (
+        builtins.toJSON (full // {
+          patches = trimmed;
+        })
+      );
+    in
+    pkgs.linuxPackagesFor ((pkgs.callPackage "${t2pkg}/generic.nix" { }) patchset)
+  );
+
   # Allow the V620 power cap to be lowered below its VBIOS 250 W minimum.
   boot.kernelPatches = [
     {
@@ -174,15 +207,40 @@
     #media-session.enable = true;
   };
 
-  services.pipewire.wireplumber.extraConfig."51-t2-audio" = {
+  # The T2 BCE driver underruns at the default 2048-frame quantum (xruns /
+  # "Deadlock" stalls), and 1560 frames (~32.5 ms at 48 kHz) is the smallest
+  # value that keeps the graph stable.
+  #
+  # Scope this to the T2 outputs only, by node name, so the HDMI sinks on the
+  # discrete GPU (alsa_output.pci-0000_09_00.1.*) and any USB adapter stay on
+  # low-latency buffers. node.force-quantum only applies while the matching
+  # sink is the active graph, and force-quantum is per-graph, so there is no
+  # cross-device coupling. Deliberately NOT using the global
+  # clock.min-quantum / default-quantum knobs: those would raise the floor for
+  # every sink and for the session manager's own negotiation.
+  services.pipewire.wireplumber.extraConfig."60-t2-quantum" = {
     "monitor.alsa.rules" = [{
-      matches = [{ "api.alsa.card.name" = "Apple T2 Audio"; }];
-      actions.update-props = {
-        "device.disabled" = true;
-      };
+      matches = [ { "node.name" = "~alsa_output.pci-0000_01_00.3.*"; } ];
+      actions.update-props = { "node.force-quantum" = 1560; };
     }];
   };
 
+  # Allow locking unlimited memory (required for ROCm/GPU large buffer
+  # pinning) for ethan via PAM, and raise the default MEMLOCK limit for
+  # user services.
+  security.pam.loginLimits = [
+    {
+      domain = "ethan";
+      type = "-";
+      item = "memlock";
+      value = "unlimited";
+    }
+  ];
+
+  # DefaultLimitMEMLOCK above can only distribute up to the hard limit the
+  # system manager hands user@.service, so raise the unit itself too.
+  systemd.services."user@".serviceConfig.LimitMEMLOCK = "infinity";
+  systemd.user.settings.Manager.DefaultLimitMEMLOCK = "infinity";
 
   # Define a user account. Don't forget to set a password with 'passwd'.
   users.users.ethan = {

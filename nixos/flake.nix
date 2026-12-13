@@ -43,7 +43,9 @@
       flake = false;
     };
     
-    nixos-hardware.url = "path:/etc/nixos-hw";
+    # Upstream nixos-hardware: apple-t2 module + linux-t2 kernel with the
+    # t2bce audio driver stack (replaces the local /etc/nixos-hw fork).
+    nixos-hardware.url = "github:NixOS/nixos-hardware";
 
   };
 
