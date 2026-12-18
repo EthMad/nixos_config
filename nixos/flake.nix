@@ -46,6 +46,9 @@
     # Upstream nixos-hardware: apple-t2 module + linux-t2 kernel with the
     # t2bce audio driver stack (replaces the local /etc/nixos-hw fork).
     nixos-hardware.url = "github:NixOS/nixos-hardware";
+    
+    hermes-agent.url = "github:NousResearch/hermes-agent";
+
 
   };
 
@@ -143,6 +146,7 @@
       modules = [
         inputs.nixos-hardware.nixosModules.apple-t2
         ./hosts/macpro/configuration.nix
+	inputs.hermes-agent.nixosModules.default
         inputs.home-manager.nixosModules.default
         {
           home-manager.sharedModules = [

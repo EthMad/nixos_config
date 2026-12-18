@@ -342,6 +342,45 @@
     environmentFiles = [ "/var/lib/secrets/open-webui.env" ];
   };
   
+  # Hermes Agent
+  services.hermes-agent = {
+    enable = true;
+    package =
+    inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
+      version = "1.0.6";
+    };
+
+
+    settings = {
+      model = {
+        default = "DeepSeek-V4.1-Flash-1214-abliterated-Q8";
+        provider = "custom:macpro";
+	supports_vision = true;
+      };
+
+      providers.macpro = {
+        api = "http://127.0.0.1:8080/v1";
+        key_env = "MACPRO_API_KEY";
+        discover_models = true;
+      };
+
+      # Allow slower local vision inference
+      auxiliary.vision = {
+        timeout = 300;
+      };
+
+      webapp = {
+        enabled = true;
+        host = "127.0.0.1";
+        port = 9120;
+        public_url = "https://macpro.tailccbb86.ts.net";
+      };
+    };
+
+    environmentFiles = [ "/var/lib/hermes/env" ];
+    addToSystemPackages = true;	
+    
+  };
 
 
 
