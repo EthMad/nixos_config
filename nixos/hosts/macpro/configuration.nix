@@ -287,7 +287,7 @@
   # Or disable the firewall altogether.
   networking.firewall = {
     enable = true;
-    allowedTCPPorts = [ 22 2222 25566 8080 9090 ];  # Minecraft port, llama-server port, cockpit port
+    allowedTCPPorts = [ 22 2222 25566 3000 8080 9090 ];  # Minecraft, Open WebUI, strata, cockpit
     # Optional: allowedUDPPorts = [ 25566 ]; # For LAN discovery
     trustedInterfaces = [ "tailscale0" ];  
   };
@@ -320,13 +320,27 @@
     enable = true;
     dockerCompat = true;
   };
-  # Open WebUI - web frontend for the llama-server on port 8080
-  #services.open-webui = {
-  #  enable = true;
-  #  host = "0.0.0.0";
-  #  port = 3000;
-  #  openFirewall = true;
-  #};
+  # Open WebUI — chat frontend for the strata model server.
+  # Pinned container instead of services.open-webui: nixpkgs tops out at 0.13.4 (unstable and
+  # master tip, checked 2026-12-13), so bumping this host's nixpkgs would rebuild the custom
+  # linux-t2 kernel and still not reach 0.14.0.
+  # v0.14.0 is the current upstream release; upgrading = bump this tag and switch again.
+  virtualisation.oci-containers.backend = "podman";
+  virtualisation.oci-containers.containers.open-webui = {
+    image = "ghcr.io/open-webui/open-webui:v0.14.0";
+    # Host networking: the image's default 8080 belongs to strata, and the model
+    # server is only reachable on its tailscale IP. No `ports =` with host networking.
+    networks = [ "host" ];
+    volumes = [ "open-webui:/app/backend/data" ];   # named volume; sqlite DB + uploads
+    environment = {
+      PORT = "3000";
+      # strata binds 100.69.50.115:8080 only — 127.0.0.1:8080 refuses connections.
+      OPENAI_API_BASE_URL = "http://100.69.50.115:8080/v1";
+      ENABLE_OLLAMA_API = "false";   # no ollama here; silences a dead localhost:11434 probe
+    };
+    # WEBUI_SECRET_KEY (hard requirement while WEBUI_AUTH=True) and OPENAI_API_KEY.
+    environmentFiles = [ "/var/lib/secrets/open-webui.env" ];
+  };
   
 
 
