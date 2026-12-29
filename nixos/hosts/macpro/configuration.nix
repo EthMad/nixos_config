@@ -295,6 +295,19 @@
   # ============================================================================
   # ADDITIONAL STORAGE DRIVES
   # ============================================================================
+  fileSystems."/mnt/sda" = {
+    device = "/dev/disk/by-uuid/c73d89d6-4467-4067-946d-01b3d8ccf3ea"; # /dev/sda (465GB)
+    fsType = "ext4";
+    options = [ "defaults" "nofail" ];
+  };
+
+  fileSystems."/mnt/sdb" = {
+    device = "/dev/disk/by-uuid/25d5ba27-4044-4311-9633-9030bf7a1f30"; # /dev/sdb (298GB)
+    fsType = "ext4";
+    options = [ "defaults" "nofail" ];
+  };
+
+
 
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions
@@ -381,6 +394,22 @@
     addToSystemPackages = true;	
     
   };
+
+  services.immich = {
+    enable = true;
+    port = 2283;
+    # host defaults to "localhost" (127.0.0.1)
+    # openFirewall defaults to false
+    mediaLocation = "/mnt/sdb/immich/library";
+  };
+
+  services.postgresql = {
+    dataDir = "/mnt/sdb/immich/postgres";
+  };
+
+  systemd.targets.postgresql.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
+  systemd.services.immich-server.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
+  systemd.services.immich-machine-learning.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
 
 
 

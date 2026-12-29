@@ -56,7 +56,9 @@
 
 
    ethtool
+   
 
+   jq
 
    # Packages from llm-agents flake
    llm-agents-pkgs.pi
