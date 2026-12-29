@@ -398,7 +398,7 @@
   services.immich = {
     enable = true;
     port = 2283;
-    # host defaults to "localhost" (127.0.0.1)
+    host = "127.0.0.1";
     # openFirewall defaults to false
     mediaLocation = "/mnt/sdb/immich/library";
   };
@@ -407,7 +407,6 @@
     dataDir = "/mnt/sdb/immich/postgres";
   };
 
-  systemd.targets.postgresql.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
   systemd.services.immich-server.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
   systemd.services.immich-machine-learning.unitConfig.RequiresMountsFor = [ "/mnt/sdb" ];
 
