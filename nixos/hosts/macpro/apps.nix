@@ -10,6 +10,7 @@
    htop
    fastfetch
 
+   tmux
 
    firefox
    discord
